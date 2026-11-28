@@ -23,7 +23,7 @@ class _QiblaScreenState extends State<QiblaScreen> {
   @override
   void initState() {
     super.initState();
-    _prayer.init();
+    _prayer.init().then((_) => _prayer.ensureLocationInitialized());
     _prayer.addListener(_onPrayerChanged);
     _compassSub = FlutterCompass.events?.listen((event) {
       if (event.heading != null && mounted) {
@@ -380,8 +380,23 @@ class _CompassDialPainter extends CustomPainter {
       );
     }
 
+    // رسم مؤشر البوصلة للشمال (0°) بدلاً من حرف الشين
+    final northR = radius - 42;
+    final northCenter = Offset(center.dx, center.dy - northR);
+    final northArrow = Path()
+      ..moveTo(northCenter.dx, northCenter.dy - 12)
+      ..lineTo(northCenter.dx + 8, northCenter.dy + 6)
+      ..lineTo(northCenter.dx, northCenter.dy + 2)
+      ..lineTo(northCenter.dx - 8, northCenter.dy + 6)
+      ..close();
+    canvas.drawPath(
+      northArrow,
+      Paint()
+        ..color = const Color(0xFFFF5263)
+        ..style = PaintingStyle.fill,
+    );
+
     final cardinals = [
-      (label: 'ش', angle: 0.0, color: const Color(0xFFFF6E7F)),
       (label: 'ق', angle: 90.0, color: Colors.white70),
       (label: 'ج', angle: 180.0, color: Colors.white70),
       (label: 'غ', angle: 270.0, color: Colors.white70),

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum AdhanSoundOption {
@@ -88,13 +90,15 @@ class PrayerService extends ChangeNotifier {
   Timer? _ticker;
   bool _initialized = false;
   bool _isLocating = false;
+  bool _hasAutoLocated = false;
   String? _lastTriggeredKey;
 
   double _latitude = 30.0444;
   double _longitude = 31.2357;
+  double? _apiQiblaDirection;
   String _cityName = 'القاهرة، مصر';
   String _accuracyLabel = 'دقة الموقع عالية';
-  String _methodKey = 'egyptian';
+  String _methodKey = 'umm_al_qura';
   bool _isHanafi = false;
   AdhanSoundOption _adhanSound = AdhanSoundOption.calm;
   bool _pauseGameOnAdhan = true;
@@ -129,9 +133,10 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _latitude = prefs.getDouble('prayer_lat') ?? 30.0444;
     _longitude = prefs.getDouble('prayer_lng') ?? 31.2357;
+    _apiQiblaDirection = prefs.getDouble('prayer_api_qibla');
     _cityName = prefs.getString('prayer_city') ?? 'القاهرة، مصر';
     _accuracyLabel = prefs.getString('prayer_accuracy') ?? 'دقة الموقع عالية';
-    _methodKey = prefs.getString('prayer_method') ?? 'egyptian';
+    _methodKey = prefs.getString('prayer_method') ?? 'umm_al_qura';
     _isHanafi = prefs.getBool('prayer_hanafi') ?? false;
     _adhanSound = AdhanSoundOption.fromKey(prefs.getString('prayer_sound'));
     _pauseGameOnAdhan = prefs.getBool('prayer_pause_game') ?? true;
@@ -165,8 +170,35 @@ class PrayerService extends ChangeNotifier {
   }
 
   double get qiblaDirection {
+    if (_apiQiblaDirection != null) return _apiQiblaDirection!;
     final coords = Coordinates(_latitude, _longitude);
     return Qibla(coords).direction;
+  }
+
+  Future<void> ensureLocationInitialized() async {
+    if (_hasAutoLocated) return;
+    _hasAutoLocated = true;
+    await detectLocationFromGps();
+    await fetchApiQiblaDirection();
+  }
+
+  Future<void> fetchApiQiblaDirection() async {
+    try {
+      final uri = Uri.parse('https://api.aladhan.com/v1/qibla/$_latitude/$_longitude');
+      final res = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        final dir = (body['data']?['direction'] as num?)?.toDouble();
+        if (dir != null) {
+          _apiQiblaDirection = dir;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setDouble('prayer_api_qibla', dir);
+          notifyListeners();
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Qibla API fallback to local calculation: $e');
+    }
   }
 
   double get distanceToMakkahKm {
@@ -297,14 +329,17 @@ class PrayerService extends ChangeNotifier {
   }) async {
     _latitude = lat;
     _longitude = lng;
+    _apiQiblaDirection = null;
     _cityName = city;
     _accuracyLabel = accuracyLabel;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble('prayer_lat', lat);
     await prefs.setDouble('prayer_lng', lng);
+    await prefs.remove('prayer_api_qibla');
     await prefs.setString('prayer_city', city);
     await prefs.setString('prayer_accuracy', accuracyLabel);
     notifyListeners();
+    unawaited(fetchApiQiblaDirection());
   }
 
   Future<void> setCalculationMethod(String key) async {
@@ -359,13 +394,9 @@ class PrayerService extends ChangeNotifier {
       if (option == AdhanSoundOption.calm) {
         await _audioPlayer.play(AssetSource('audio/win.wav'));
       } else if (option == AdhanSoundOption.makkah) {
-        await _audioPlayer.play(
-          UrlSource('https://www.islamcan.com/audio/adhan/azan1.mp3'),
-        );
+        await _audioPlayer.play(AssetSource('audio/azan_makkah.mp3'));
       } else if (option == AdhanSoundOption.egypt) {
-        await _audioPlayer.play(
-          UrlSource('https://www.islamcan.com/audio/adhan/azan2.mp3'),
-        );
+        await _audioPlayer.play(AssetSource('audio/azan_egypt.mp3'));
       }
     } catch (_) {
       // Fallback offline tone

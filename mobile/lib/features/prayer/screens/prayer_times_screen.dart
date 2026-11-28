@@ -21,7 +21,7 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
   @override
   void initState() {
     super.initState();
-    _prayer.init();
+    _prayer.init().then((_) => _prayer.ensureLocationInitialized());
     _prayer.addListener(_onPrayerChanged);
   }
 
