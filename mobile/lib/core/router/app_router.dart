@@ -312,7 +312,7 @@ final appRouter = GoRouter(
         final extra = state.extra as Map<String, dynamic>?;
         return OnlineRoomScreen(
           roomCode: extra?['code']?.toString() ?? '784521',
-          playerToken: extra?['token']?.toString(),
+          playerToken: (extra?['token'] ?? extra?['playerToken'])?.toString(),
           isHost: extra?['isHost'] as bool? ?? false,
         );
       },

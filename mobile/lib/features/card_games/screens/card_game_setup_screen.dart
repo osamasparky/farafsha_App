@@ -115,7 +115,8 @@ class _CardGameSetupScreenState extends State<CardGameSetupScreen> {
         '/online-room',
         extra: {
           'code': data['room']['code'],
-          'playerToken': data['player_token'],
+          'token': data['token'] ?? data['player_token'],
+          'playerToken': data['token'] ?? data['player_token'],
           'isHost': true,
           'gameName': _title,
           'totalRounds': _roundsCount,

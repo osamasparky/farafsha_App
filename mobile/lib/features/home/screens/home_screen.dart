@@ -11,6 +11,7 @@ import '../../../core/widgets/guest_locked_modal.dart';
 import '../../../core/widgets/lamma_scaffold.dart';
 import '../../../core/widgets/player_avatar_widget.dart';
 import '../widgets/banner_curtain_modal.dart';
+import '../../social/screens/friends_crews_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,7 +21,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedTabIndex = 0; // 0: الألعاب, 1: التحديات, 2: الكوتشينة
+  int _selectedTabIndex = 0; // 0: الألعاب, 1: الكوتشينة, 2: الأصدقاء والشلل
   bool _isLoading = false;
   List<Map<String, dynamic>> _games = [];
   List<Map<String, dynamic>> _banners = [];
@@ -147,8 +148,6 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> get _filteredGames {
     const cardSlugs = {'komi', 'tarneeb', 'estimation', 'shayeb'};
     if (_selectedTabIndex == 1) {
-      return _games.where((g) => g['is_featured'] == true || (g['id'] is int && (g['id'] as int) % 2 == 1)).toList();
-    } else if (_selectedTabIndex == 2) {
       return _games
           .where((g) => cardSlugs.contains(g['slug']) || g['category']?.toString() == 'كوتشينة')
           .toList();
@@ -345,7 +344,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 10),
           ],
 
-          // 3. التبويبات (الألعاب - التحديات - المفضلة)
+          // 3. التبويبات (الألعاب - الكوتشينة - الأصدقاء والشلل)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20.0),
             child: Container(
@@ -359,8 +358,8 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(
                 children: [
                   _buildTabItem(title: 'الألعاب', index: 0),
-                  _buildTabItem(title: 'التحديات', index: 1),
-                  _buildTabItem(title: 'الكوتشينة 🃏', index: 2),
+                  _buildTabItem(title: 'الكوتشينة 🃏', index: 1),
+                  _buildTabItem(title: 'الأصدقاء 👥', index: 2),
                 ],
               ),
             ),
@@ -368,32 +367,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const SizedBox(height: 10),
 
-          // 4. شبكة الألعاب (Grid of Games)
+          // 4. محتوى التبويب (شبكة الألعاب أو الأصدقاء والشلل)
           Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: LammaColors.violet500))
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                    child: RefreshIndicator(
-                      onRefresh: () => _fetchData(forceRefresh: true),
-                      color: LammaColors.violet500,
-                      child: GridView.builder(
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.only(bottom: 90),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: 0.94,
+            child: _selectedTabIndex == 2
+                ? const FriendsCrewsScreen(embedded: true)
+                : (_isLoading
+                    ? const Center(child: CircularProgressIndicator(color: LammaColors.violet500))
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18.0),
+                        child: RefreshIndicator(
+                          onRefresh: () => _fetchData(forceRefresh: true),
+                          color: LammaColors.violet500,
+                          child: GridView.builder(
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.only(bottom: 90),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
+                              childAspectRatio: 0.94,
+                            ),
+                            itemCount: _filteredGames.length,
+                            itemBuilder: (context, index) {
+                              final game = _filteredGames[index];
+                              return _buildGameCard(game);
+                            },
+                          ),
                         ),
-                        itemCount: _filteredGames.length,
-                        itemBuilder: (context, index) {
-                          final game = _filteredGames[index];
-                          return _buildGameCard(game);
-                        },
-                      ),
-                    ),
-                  ),
+                      )),
           ),
         ],
       ),

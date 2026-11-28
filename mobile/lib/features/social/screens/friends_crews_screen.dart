@@ -11,7 +11,8 @@ import '../../../core/widgets/lamma_scaffold.dart';
 import '../../../core/widgets/player_avatar_widget.dart';
 
 class FriendsCrewsScreen extends StatefulWidget {
-  const FriendsCrewsScreen({super.key});
+  final bool embedded;
+  const FriendsCrewsScreen({super.key, this.embedded = false});
 
   @override
   State<FriendsCrewsScreen> createState() => _FriendsCrewsScreenState();
@@ -428,7 +429,8 @@ class _FriendsCrewsScreenState extends State<FriendsCrewsScreen> with SingleTick
         '/online-room',
         extra: {
           'code': code,
-          'playerToken': data['player_token'],
+          'token': data['token'] ?? data['player_token'],
+          'playerToken': data['token'] ?? data['player_token'],
           'isHost': true,
           'gameName': picked['name']!,
           'gameSlug': picked['slug']!,
@@ -573,79 +575,84 @@ class _FriendsCrewsScreenState extends State<FriendsCrewsScreen> with SingleTick
 
   @override
   Widget build(BuildContext context) {
+    final content = Column(
+      children: [
+        if (!widget.embedded)
+          // الهيدر
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white),
+                  onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
+                ),
+                Expanded(
+                  child: Text(
+                    'الأصدقاء والشلل 👥',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.cairo(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
+                  onPressed: _loadAll,
+                ),
+              ],
+            ),
+          ),
+
+        // التبويبات
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: TabBar(
+            controller: _tabController,
+            indicator: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFFA35BFF), Color(0xFF6A24C9)]),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            indicatorSize: TabBarIndicatorSize.tab,
+            dividerColor: Colors.transparent,
+            labelStyle: GoogleFonts.cairo(fontWeight: FontWeight.w900, fontSize: 13),
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white60,
+            tabs: const [
+              Tab(text: 'أصحابي'),
+              Tab(text: 'ترتيب الشلة'),
+              Tab(text: 'الفرق والشلل'),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator(color: LammaColors.gold500))
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildFriendsTab(),
+                    _buildFriendsLeaderboardTab(),
+                    _buildCrewsTab(),
+                  ],
+                ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return content;
+    }
+
     return LammaScaffold(
       showBokeh: false,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // الهيدر
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white),
-                    onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
-                  ),
-                  Expanded(
-                    child: Text(
-                      'الأصدقاء والشلل 👥',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.cairo(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-                    onPressed: _loadAll,
-                  ),
-                ],
-              ),
-            ),
-
-            // التبويبات
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: TabBar(
-                controller: _tabController,
-                indicator: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFA35BFF), Color(0xFF6A24C9)]),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                labelStyle: GoogleFonts.cairo(fontWeight: FontWeight.w900, fontSize: 13),
-                labelColor: Colors.white,
-                unselectedLabelColor: Colors.white60,
-                tabs: const [
-                  Tab(text: 'أصحابي'),
-                  Tab(text: 'ترتيب الشلة'),
-                  Tab(text: 'الفرق والشلل'),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator(color: LammaColors.gold500))
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildFriendsTab(),
-                        _buildFriendsLeaderboardTab(),
-                        _buildCrewsTab(),
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
+      body: SafeArea(child: content),
     );
   }
 

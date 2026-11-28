@@ -711,6 +711,11 @@ class RoomController extends Controller
                 ->where('session_token', $playerToken)
                 ->first();
         }
+        if (!$player && ($user = auth('sanctum')->user())) {
+            $player = RoomPlayer::where('room_id', $room->id)
+                ->where('user_id', $user->id)
+                ->first();
+        }
 
         abort_unless($player, 403, 'غير مصرح: يجب الانضمام للغرفة كلاعب معتمد للحصول على تصريح الاتصال الصوتي.');
 
