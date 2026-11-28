@@ -624,6 +624,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _buildSectionHeader('الدعم والخصوصية (من لوحة التحكم)', secondaryTextColor),
                   _buildCardContainer([
                     _buildActionRow(
+                      icon: Icons.mosque_rounded,
+                      title: 'مواقيت الصلاة واتجاه القبلة 🕌',
+                      trailingText: '',
+                      onTap: () => context.push('/prayer-times'),
+                      hasDivider: true,
+                      isDark: isDark,
+                    ),
+                    _buildActionRow(
                       icon: Icons.notifications_none_rounded,
                       title: 'التنبيهات والإشعارات',
                       trailingText: '',

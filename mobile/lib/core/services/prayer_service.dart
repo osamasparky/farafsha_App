@@ -1,0 +1,434 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:adhan/adhan.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum AdhanSoundOption {
+  calm('calm', 'تنبيه هادي'),
+  makkah('makkah', 'أذان مكة'),
+  egypt('egypt', 'أذان مصر'),
+  silent('silent', 'صامت');
+
+  final String key;
+  final String label;
+  const AdhanSoundOption(this.key, this.label);
+
+  static AdhanSoundOption fromKey(String? key) {
+    return AdhanSoundOption.values.firstWhere(
+      (e) => e.key == key,
+      orElse: () => AdhanSoundOption.calm,
+    );
+  }
+}
+
+class PrayerMethodOption {
+  final String key;
+  final String label;
+  final CalculationMethod method;
+  const PrayerMethodOption(this.key, this.label, this.method);
+}
+
+class CityPreset {
+  final String name;
+  final double lat;
+  final double lng;
+  const CityPreset(this.name, this.lat, this.lng);
+}
+
+class PrayerEventAlert {
+  final String title;
+  final String body;
+  final bool isAdhan;
+  final bool shouldPauseGame;
+  const PrayerEventAlert({
+    required this.title,
+    required this.body,
+    required this.isAdhan,
+    required this.shouldPauseGame,
+  });
+}
+
+class PrayerService extends ChangeNotifier {
+  static final PrayerService instance = PrayerService._internal();
+  PrayerService._internal();
+
+  static const List<PrayerMethodOption> methods = [
+    PrayerMethodOption('egyptian', 'الهيئة المصرية العامة للمساحة', CalculationMethod.egyptian),
+    PrayerMethodOption('umm_al_qura', 'أم القرى (مكة المكرمة)', CalculationMethod.umm_al_qura),
+    PrayerMethodOption('muslim_world_league', 'رابطة العالم الإسلامي', CalculationMethod.muslim_world_league),
+    PrayerMethodOption('dubai', 'دبي / الإمارات', CalculationMethod.dubai),
+    PrayerMethodOption('kuwait', 'الكويت', CalculationMethod.kuwait),
+    PrayerMethodOption('qatar', 'قطر', CalculationMethod.qatar),
+    PrayerMethodOption('turkey', 'تركيا (ديانت)', CalculationMethod.turkey),
+    PrayerMethodOption('karachi', 'جامعة كراتشي', CalculationMethod.karachi),
+    PrayerMethodOption('north_america', 'أمريكا الشمالية (ISNA)', CalculationMethod.north_america),
+  ];
+
+  static const List<CityPreset> cityPresets = [
+    CityPreset('القاهرة، مصر', 30.0444, 31.2357),
+    CityPreset('الإسكندرية، مصر', 31.2001, 29.9187),
+    CityPreset('الرياض، السعودية', 24.7136, 46.6753),
+    CityPreset('مكة المكرمة، السعودية', 21.4225, 39.8262),
+    CityPreset('دبي، الإمارات', 25.2048, 55.2708),
+    CityPreset('عمان، الأردن', 31.9454, 35.9284),
+    CityPreset('الكويت', 29.3759, 47.9774),
+    CityPreset('الدوحة، قطر', 25.2854, 51.5310),
+    CityPreset('الرباط، المغرب', 34.0209, -6.8416),
+  ];
+
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  final StreamController<PrayerEventAlert> _alertController =
+      StreamController<PrayerEventAlert>.broadcast();
+  Stream<PrayerEventAlert> get alertStream => _alertController.stream;
+
+  Timer? _ticker;
+  bool _initialized = false;
+  bool _isLocating = false;
+  String? _lastTriggeredKey;
+
+  double _latitude = 30.0444;
+  double _longitude = 31.2357;
+  String _cityName = 'القاهرة، مصر';
+  String _accuracyLabel = 'دقة الموقع عالية';
+  String _methodKey = 'egyptian';
+  bool _isHanafi = false;
+  AdhanSoundOption _adhanSound = AdhanSoundOption.calm;
+  bool _pauseGameOnAdhan = true;
+  bool _preAdhanReminder10Min = true;
+  final Map<Prayer, bool> _prayerNotifs = {
+    Prayer.fajr: true,
+    Prayer.dhuhr: true,
+    Prayer.asr: true,
+    Prayer.maghrib: true,
+    Prayer.isha: false,
+  };
+
+  double get latitude => _latitude;
+  double get longitude => _longitude;
+  String get cityName => _cityName;
+  String get accuracyLabel => _accuracyLabel;
+  bool get isLocating => _isLocating;
+  String get methodKey => _methodKey;
+  bool get isHanafi => _isHanafi;
+  AdhanSoundOption get adhanSound => _adhanSound;
+  bool get pauseGameOnAdhan => _pauseGameOnAdhan;
+  bool get preAdhanReminder10Min => _preAdhanReminder10Min;
+
+  PrayerMethodOption get currentMethodOption =>
+      methods.firstWhere((m) => m.key == _methodKey, orElse: () => methods.first);
+
+  bool isPrayerNotifyEnabled(Prayer p) => _prayerNotifs[p] ?? false;
+
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+    final prefs = await SharedPreferences.getInstance();
+    _latitude = prefs.getDouble('prayer_lat') ?? 30.0444;
+    _longitude = prefs.getDouble('prayer_lng') ?? 31.2357;
+    _cityName = prefs.getString('prayer_city') ?? 'القاهرة، مصر';
+    _accuracyLabel = prefs.getString('prayer_accuracy') ?? 'دقة الموقع عالية';
+    _methodKey = prefs.getString('prayer_method') ?? 'egyptian';
+    _isHanafi = prefs.getBool('prayer_hanafi') ?? false;
+    _adhanSound = AdhanSoundOption.fromKey(prefs.getString('prayer_sound'));
+    _pauseGameOnAdhan = prefs.getBool('prayer_pause_game') ?? true;
+    _preAdhanReminder10Min = prefs.getBool('prayer_pre_10m') ?? true;
+
+    for (final p in _prayerNotifs.keys.toList()) {
+      final saved = prefs.getBool('prayer_notify_${p.name}');
+      if (saved != null) {
+        _prayerNotifs[p] = saved;
+      }
+    }
+
+    notifyListeners();
+    _startTicker();
+  }
+
+  void _startTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 25), (_) {
+      _checkPrayerAlerts();
+      notifyListeners();
+    });
+  }
+
+  PrayerTimes getTodayPrayerTimes([DateTime? date]) {
+    final coords = Coordinates(_latitude, _longitude);
+    final params = currentMethodOption.method.getParameters();
+    params.madhab = _isHanafi ? Madhab.hanafi : Madhab.shafi;
+    final target = date ?? DateTime.now();
+    return PrayerTimes(coords, DateComponents.from(target), params);
+  }
+
+  double get qiblaDirection {
+    final coords = Coordinates(_latitude, _longitude);
+    return Qibla(coords).direction;
+  }
+
+  double get distanceToMakkahKm {
+    const makkahLat = 21.4225;
+    const makkahLng = 39.8262;
+    const earthRadiusKm = 6371.0;
+    final dLat = _degToRad(makkahLat - _latitude);
+    final dLon = _degToRad(makkahLng - _longitude);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_degToRad(_latitude)) *
+            math.cos(_degToRad(makkahLat)) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return earthRadiusKm * c;
+  }
+
+  double _degToRad(double deg) => deg * math.pi / 180.0;
+
+  ({Prayer prayer, String label, DateTime time}) getNextPrayerInfo() {
+    final now = DateTime.now();
+    final today = getTodayPrayerTimes(now);
+    final candidates = [
+      (prayer: Prayer.fajr, label: 'الفجر', time: today.fajr),
+      (prayer: Prayer.dhuhr, label: 'الظهر', time: today.dhuhr),
+      (prayer: Prayer.asr, label: 'العصر', time: today.asr),
+      (prayer: Prayer.maghrib, label: 'المغرب', time: today.maghrib),
+      (prayer: Prayer.isha, label: 'العشاء', time: today.isha),
+    ];
+
+    for (final c in candidates) {
+      if (c.time.isAfter(now)) {
+        return c;
+      }
+    }
+
+    final tomorrow = getTodayPrayerTimes(now.add(const Duration(days: 1)));
+    return (prayer: Prayer.fajr, label: 'الفجر', time: tomorrow.fajr);
+  }
+
+  String formatArabicTime(DateTime dt) {
+    final hour24 = dt.hour;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final isPm = hour24 >= 12;
+    final hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+    return '$hour12:$minute ${isPm ? 'م' : 'ص'}';
+  }
+
+  String formatRemainingCountdown(DateTime target) {
+    final diff = target.difference(DateTime.now());
+    if (diff.isNegative) return 'الآن';
+    final hours = diff.inHours;
+    final minutes = diff.inMinutes % 60;
+    if (hours > 0 && minutes > 0) {
+      return 'فاضل $hours ساعة و $minutes دقيقة';
+    } else if (hours > 0) {
+      return 'فاضل $hours ساعة';
+    } else if (minutes > 0) {
+      return 'فاضل $minutes دقيقة';
+    }
+    return 'أقل من دقيقة';
+  }
+
+  Future<bool> detectLocationFromGps() async {
+    _isLocating = true;
+    notifyListeners();
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _isLocating = false;
+        notifyListeners();
+        return false;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        _isLocating = false;
+        notifyListeners();
+        return false;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+
+      String resolvedCity = _cityName;
+      try {
+        final placemarks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+        if (placemarks.isNotEmpty) {
+          final p = placemarks.first;
+          final locality = p.locality?.isNotEmpty == true
+              ? p.locality!
+              : (p.administrativeArea ?? '');
+          final country = p.country ?? '';
+          final combined = [locality, country].where((s) => s.isNotEmpty).join('، ');
+          if (combined.isNotEmpty) resolvedCity = combined;
+        }
+      } catch (_) {}
+
+      final accLabel = pos.accuracy <= 50 ? 'دقة الموقع عالية' : 'دقة الموقع متوسطة';
+      await setManualLocation(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        city: resolvedCity,
+        accuracyLabel: accLabel,
+      );
+      _isLocating = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('⚠️ GPS location error: $e');
+      _isLocating = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> setManualLocation({
+    required double lat,
+    required double lng,
+    required String city,
+    String accuracyLabel = 'موقع محدد يدوياً',
+  }) async {
+    _latitude = lat;
+    _longitude = lng;
+    _cityName = city;
+    _accuracyLabel = accuracyLabel;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('prayer_lat', lat);
+    await prefs.setDouble('prayer_lng', lng);
+    await prefs.setString('prayer_city', city);
+    await prefs.setString('prayer_accuracy', accuracyLabel);
+    notifyListeners();
+  }
+
+  Future<void> setCalculationMethod(String key) async {
+    _methodKey = key;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('prayer_method', key);
+    notifyListeners();
+  }
+
+  Future<void> setHanafiMadhab(bool hanafi) async {
+    _isHanafi = hanafi;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('prayer_hanafi', hanafi);
+    notifyListeners();
+  }
+
+  Future<void> setAdhanSound(AdhanSoundOption option) async {
+    _adhanSound = option;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('prayer_sound', option.key);
+    notifyListeners();
+  }
+
+  Future<void> setPauseGameOnAdhan(bool value) async {
+    _pauseGameOnAdhan = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('prayer_pause_game', value);
+    notifyListeners();
+  }
+
+  Future<void> setPreAdhanReminder10Min(bool value) async {
+    _preAdhanReminder10Min = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('prayer_pre_10m', value);
+    notifyListeners();
+  }
+
+  Future<void> togglePrayerNotify(Prayer prayer) async {
+    final next = !(_prayerNotifs[prayer] ?? false);
+    _prayerNotifs[prayer] = next;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('prayer_notify_${prayer.name}', next);
+    notifyListeners();
+  }
+
+  Future<void> playAdhanPreview([AdhanSoundOption? overrideOption]) async {
+    final option = overrideOption ?? _adhanSound;
+    await _audioPlayer.stop();
+    if (option == AdhanSoundOption.silent) return;
+
+    try {
+      if (option == AdhanSoundOption.calm) {
+        await _audioPlayer.play(AssetSource('audio/win.wav'));
+      } else if (option == AdhanSoundOption.makkah) {
+        await _audioPlayer.play(
+          UrlSource('https://www.islamcan.com/audio/adhan/azan1.mp3'),
+        );
+      } else if (option == AdhanSoundOption.egypt) {
+        await _audioPlayer.play(
+          UrlSource('https://www.islamcan.com/audio/adhan/azan2.mp3'),
+        );
+      }
+    } catch (_) {
+      // Fallback offline tone
+      try {
+        await _audioPlayer.play(AssetSource('audio/win.wav'));
+      } catch (_) {}
+    }
+  }
+
+  Future<void> stopAdhanAudio() async {
+    await _audioPlayer.stop();
+  }
+
+  void _checkPrayerAlerts() {
+    final now = DateTime.now();
+    final today = getTodayPrayerTimes(now);
+    final entries = [
+      (prayer: Prayer.fajr, label: 'الفجر', time: today.fajr),
+      (prayer: Prayer.dhuhr, label: 'الظهر', time: today.dhuhr),
+      (prayer: Prayer.asr, label: 'العصر', time: today.asr),
+      (prayer: Prayer.maghrib, label: 'المغرب', time: today.maghrib),
+      (prayer: Prayer.isha, label: 'العشاء', time: today.isha),
+    ];
+
+    for (final item in entries) {
+      if (!isPrayerNotifyEnabled(item.prayer)) continue;
+      final dateKey = '${now.year}-${now.month}-${now.day}-${item.prayer.name}';
+      final diffSeconds = now.difference(item.time).inSeconds;
+
+      // Adhan time window (within 0..55 seconds after adhan)
+      if (diffSeconds >= 0 && diffSeconds < 55) {
+        final key = 'adhan:$dateKey';
+        if (_lastTriggeredKey != key) {
+          _lastTriggeredKey = key;
+          playAdhanPreview();
+          _alertController.add(PrayerEventAlert(
+            title: 'حي على الصلاة 🕌',
+            body: 'حان الآن موعد أذان ${item.label} (${formatArabicTime(item.time)})',
+            isAdhan: true,
+            shouldPauseGame: _pauseGameOnAdhan,
+          ));
+        }
+      }
+
+      // 10-minute pre-adhan reminder
+      if (_preAdhanReminder10Min) {
+        final preTarget = item.time.subtract(const Duration(minutes: 10));
+        final preDiff = now.difference(preTarget).inSeconds;
+        if (preDiff >= 0 && preDiff < 55) {
+          final key = 'pre10:$dateKey';
+          if (_lastTriggeredKey != key) {
+            _lastTriggeredKey = key;
+            _alertController.add(PrayerEventAlert(
+              title: 'تنبيه قبل الصلاة ⏰',
+              body: 'متبقي 10 دقائق على أذان ${item.label} — خلّص الدور قبل الأذان!',
+              isAdhan: false,
+              shouldPauseGame: false,
+            ));
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../models/game_session.dart';
 import '../services/app_update_service.dart';
@@ -38,8 +39,13 @@ import '../../features/card_games/screens/komi_game_screen.dart';
 import '../../features/card_games/screens/tarneeb_game_screen.dart';
 import '../../features/card_games/screens/estimation_game_screen.dart';
 import '../../features/card_games/screens/shayeb_game_screen.dart';
+import '../../features/prayer/screens/prayer_times_screen.dart';
+import '../../features/prayer/screens/qibla_screen.dart';
+
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final appRouter = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/',
   routes: [
     GoRoute(
@@ -455,6 +461,14 @@ final appRouter = GoRouter(
             );
         }
       },
+    ),
+    GoRoute(
+      path: '/prayer-times',
+      builder: (context, state) => const PrayerTimesScreen(),
+    ),
+    GoRoute(
+      path: '/qibla',
+      builder: (context, state) => const QiblaScreen(),
     ),
   ],
 );

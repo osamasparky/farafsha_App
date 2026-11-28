@@ -16,19 +16,39 @@ class LeaderboardScreen extends StatefulWidget {
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
+  int _selectedScope = 0; // 0: على مستوى الشلة, 1: على مستوى اللعبة
   int _selectedTab = 0; // 0: هذا الأسبوع, 1: هذا الشهر, 2: كل الوقت
   final List<String> _tabs = ['هذا الأسبوع', 'هذا الشهر', 'كل الوقت'];
   final List<String> _periodKeys = ['weekly', 'monthly', 'all_time'];
 
   bool _isLoading = false;
+  bool _isLoadingCrew = false;
   List<Map<String, dynamic>> _podium = [];
   List<Map<String, dynamic>> _rankings = [];
   Map<String, dynamic>? _currentUser;
+  List<Map<String, dynamic>> _crewFriends = [];
+  List<Map<String, dynamic>> _myCrews = [];
 
   @override
   void initState() {
     super.initState();
+    _fetchCrewLeaderboard();
     _fetchLeaderboard('weekly');
+  }
+
+  Future<void> _fetchCrewLeaderboard() async {
+    if (AuthService.instance.isGuest) return;
+    setState(() => _isLoadingCrew = true);
+    final results = await Future.wait([
+      ApiService.instance.getFriendsLeaderboard(),
+      ApiService.instance.getMyCrews(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _crewFriends = results[0];
+      _myCrews = results[1];
+      _isLoadingCrew = false;
+    });
   }
 
   Future<void> _fetchLeaderboard(String period) async {
@@ -169,6 +189,86 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
                 const SizedBox(height: 10),
 
+                // 1.5 اختيار النطاق (على مستوى الشلة | على مستوى اللعبة)
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: LammaColors.gold500.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () {
+                            if (_selectedScope == 0) return;
+                            SettingsService.instance.triggerHaptic();
+                            SoundService.instance.playClick();
+                            setState(() => _selectedScope = 0);
+                            _fetchCrewLeaderboard();
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            height: 40,
+                            decoration: BoxDecoration(
+                              gradient: _selectedScope == 0
+                                  ? const LinearGradient(colors: [Color(0xFFFFB830), Color(0xFFFF8A4C)])
+                                  : null,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'على مستوى الشلة 👥',
+                                style: GoogleFonts.cairo(
+                                  fontSize: 13,
+                                  fontWeight: _selectedScope == 0 ? FontWeight.w900 : FontWeight.w700,
+                                  color: _selectedScope == 0 ? const Color(0xFF210C3A) : const Color(0xFFCFC6E4),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () {
+                            if (_selectedScope == 1) return;
+                            SettingsService.instance.triggerHaptic();
+                            SoundService.instance.playClick();
+                            setState(() => _selectedScope = 1);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            height: 40,
+                            decoration: BoxDecoration(
+                              gradient: _selectedScope == 1
+                                  ? const LinearGradient(colors: [Color(0xFF8138E8), Color(0xFFA35BFF)])
+                                  : null,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'على مستوى اللعبة 🏆',
+                                style: GoogleFonts.cairo(
+                                  fontSize: 13,
+                                  fontWeight: _selectedScope == 1 ? FontWeight.w900 : FontWeight.w700,
+                                  color: _selectedScope == 1 ? Colors.white : const Color(0xFFCFC6E4),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                if (_selectedScope == 0)
+                  Expanded(child: _buildCrewScopeBody())
+                else ...[
                 // 2. شريط التبويب الزمني (هذا الأسبوع | هذا الشهر | كل الوقت)
                 Container(
                   padding: const EdgeInsets.all(4),
@@ -278,12 +378,148 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                               ],
                             ),
                 ),
+                ],
               ],
             ),
           ),
         ),
       ),
       bottomNavigationBar: const AppBottomNavBar(currentIndex: 2),
+    );
+  }
+
+  Widget _buildCrewScopeBody() {
+    if (AuthService.instance.isGuest) {
+      return Center(
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: LammaColors.gold500.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.group_rounded, color: LammaColors.gold500, size: 52),
+              const SizedBox(height: 12),
+              Text(
+                'ترتيب الشلة والأصدقاء',
+                style: GoogleFonts.cairo(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'سجّل دخولك لتشوف ترتيبك بين صحابك وشلتك هذا الأسبوع!',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.cairo(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: LammaColors.gold500,
+                  foregroundColor: const Color(0xFF210C3A),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                onPressed: () => context.push('/login'),
+                child: Text('تسجيل الدخول', style: GoogleFonts.cairo(fontWeight: FontWeight.w900)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_isLoadingCrew) {
+      return const Center(child: CircularProgressIndicator(color: LammaColors.gold500));
+    }
+
+    return RefreshIndicator(
+      onRefresh: _fetchCrewLeaderboard,
+      color: LammaColors.gold500,
+      child: ListView(
+        physics: const BouncingScrollPhysics(),
+        children: [
+          if (_myCrews.isNotEmpty) ...[
+            Text(
+              'ترتيب الشلل الخاصة بك 🔥',
+              style: GoogleFonts.cairo(color: LammaColors.gold300, fontSize: 14, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            ..._myCrews.map((c) => Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2B1357),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFA35BFF).withValues(alpha: 0.45)),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(c['emoji']?.toString() ?? '🔥', style: const TextStyle(fontSize: 26)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c['name']?.toString() ?? '',
+                              style: GoogleFonts.cairo(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15),
+                            ),
+                            Text(
+                              '${c['members_count'] ?? 0} أعضاء • كود: ${c['code'] ?? ''}',
+                              style: GoogleFonts.cairo(color: Colors.white60, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${c['total_score'] ?? 0} ن',
+                        style: GoogleFonts.cairo(color: LammaColors.gold500, fontWeight: FontWeight.w900, fontSize: 16),
+                      ),
+                    ],
+                  ),
+                )),
+            const SizedBox(height: 12),
+          ],
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'ترتيب الأصدقاء هذا الأسبوع 👑',
+                style: GoogleFonts.cairo(color: LammaColors.gold300, fontSize: 14, fontWeight: FontWeight.w900),
+              ),
+              TextButton(
+                onPressed: () => context.push('/friends'),
+                child: Text('إدارة الشلة', style: GoogleFonts.cairo(color: LammaColors.gold500, fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+            ],
+          ),
+          if (_crewFriends.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                'أضف أصدقاءك بـ @username لتظهر لوحة صدارة الشلة هنا!',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.cairo(color: Colors.white70, fontSize: 13),
+              ),
+            )
+          else
+            ..._crewFriends.map((u) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _buildRankRow({
+                    'player_name': '${u['name'] ?? ''}${u['is_me'] == true ? ' (أنت)' : ''}',
+                    'avatar': u['avatar'] ?? '',
+                    'score': u['weekly_score'] ?? 0,
+                    'rank': u['rank'] ?? 0,
+                    'is_current_user': u['is_me'] == true,
+                  }),
+                )),
+        ],
+      ),
     );
   }
 

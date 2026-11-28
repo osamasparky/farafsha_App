@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'core/router/app_router.dart';
 import 'core/services/app_update_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/deep_link_service.dart';
+import 'core/services/prayer_service.dart';
 import 'core/services/settings_service.dart';
 import 'core/theme/app_theme.dart';
 
@@ -26,6 +28,7 @@ void main() async {
   // تهيئة إعدادات المستخدم والمصادقة والخدمات الأساسية
   await SettingsService.instance.init();
   await AuthService.instance.init();
+  await PrayerService.instance.init();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -56,6 +59,7 @@ class LammahApp extends StatefulWidget {
 
 class _LammahAppState extends State<LammahApp> with WidgetsBindingObserver {
   DateTime? _lastResumeUpdateCheck;
+  StreamSubscription<PrayerEventAlert>? _prayerSub;
 
   @override
   void initState() {
@@ -64,10 +68,54 @@ class _LammahAppState extends State<LammahApp> with WidgetsBindingObserver {
     if (AuthService.instance.isLoggedIn) {
       ApiService.instance.updatePresence();
     }
+    _prayerSub = PrayerService.instance.alertStream.listen((alert) {
+      final navContext = rootNavigatorKey.currentContext;
+      if (navContext == null || !navContext.mounted) return;
+      showDialog(
+        context: navContext,
+        barrierDismissible: !alert.shouldPauseGame,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1D0E38),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: const BorderSide(color: Color(0xFFFFD27A), width: 1.5),
+          ),
+          title: Text(
+            alert.title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.cairo(color: const Color(0xFFFFD27A), fontWeight: FontWeight.w900, fontSize: 20),
+          ),
+          content: Text(
+            alert.body,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.cairo(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8138E8),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              ),
+              onPressed: () {
+                PrayerService.instance.stopAdhanAudio();
+                Navigator.of(ctx).pop();
+              },
+              child: Text(
+                alert.isAdhan ? 'تقبل الله • إيقاف الأذان' : 'حسناً',
+                style: GoogleFonts.cairo(fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   @override
   void dispose() {
+    _prayerSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

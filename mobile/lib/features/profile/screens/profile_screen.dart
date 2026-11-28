@@ -436,6 +436,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ];
 
     String selectedAvatar = _avatar;
+    bool isSaving = false;
     final nameCtrl = TextEditingController(text: _userName);
     final phoneCtrl = TextEditingController(text: AuthService.instance.userPhone);
     final emailCtrl = TextEditingController(text: AuthService.instance.userEmail);
@@ -447,17 +448,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (modalContext, setModalState) {
           final isCustomImage = !selectedAvatar.startsWith('assets/');
+          final hasChangedAvatar = selectedAvatar != _avatar;
 
           return Padding(
             padding: EdgeInsets.only(
               bottom: MediaQuery.of(modalContext).viewInsets.bottom,
             ),
             child: Container(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.90),
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
               decoration: const BoxDecoration(
-                color: Color(0xFF1D0E38),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF28134D), Color(0xFF170B2E)],
+                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
                 border: Border(
                   top: BorderSide(color: Color(0xFFB98AFF), width: 2),
                 ),
@@ -477,7 +483,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     const Text(
                       'تعديل الملف الشخصي ✏️',
                       textAlign: TextAlign.center,
@@ -487,17 +493,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: Colors.white,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'اختر صورتك من الكاميرا أو المعرض، أو اختر شخصية رمزية وعدّل بياناتك',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFFCFC6E4),
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(height: 16),
+
+                    // معاينة حية لصورة البروفايل قبل الحفظ
+                    Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: hasChangedAvatar ? const Color(0xFF35B88E) : const Color(0xFFFFD27A),
+                                width: 3,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (hasChangedAvatar ? const Color(0xFF35B88E) : const Color(0xFFA35BFF))
+                                      .withValues(alpha: 0.45),
+                                  blurRadius: 18,
+                                ),
+                              ],
+                            ),
+                            child: _buildAvatarWidget(selectedAvatar, size: 92),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: hasChangedAvatar
+                                  ? const Color(0xFF35B88E).withValues(alpha: 0.2)
+                                  : Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: hasChangedAvatar ? const Color(0xFF35B88E) : Colors.white24,
+                              ),
+                            ),
+                            child: Text(
+                              hasChangedAvatar ? 'معاينة الصورة الجديدة (لم تُحفظ بعد)' : 'صورتك الحالية',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: hasChangedAvatar ? const Color(0xFF6EF3C5) : const Color(0xFFCFC6E4),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
 
                     // أزرار الكاميرا والمعرض
                     Row(
@@ -802,30 +846,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     // زر حفظ التعديلات
                     GestureDetector(
-                      onTap: () async {
-                        final newName = nameCtrl.text.trim();
-                        if (newName.isEmpty) return;
-                        final messenger = ScaffoldMessenger.of(context);
-                        await AuthService.instance.updateProfile(
-                          name: newName,
-                          avatar: selectedAvatar,
-                          phone: phoneCtrl.text.trim(),
-                          email: emailCtrl.text.trim(),
-                        );
-                        setState(() {
-                          _userName = newName;
-                          _avatar = selectedAvatar;
-                        });
-                        if (modalContext.mounted) {
-                          Navigator.pop(modalContext);
-                        }
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('تم حفظ بياناتك بنجاح! 🎉'),
-                            backgroundColor: Color(0xFF35B88E),
-                          ),
-                        );
-                      },
+                      onTap: isSaving
+                          ? null
+                          : () async {
+                              final newName = nameCtrl.text.trim();
+                              if (newName.isEmpty) return;
+                              setModalState(() => isSaving = true);
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                await AuthService.instance.updateProfile(
+                                  name: newName,
+                                  avatar: selectedAvatar,
+                                  phone: phoneCtrl.text.trim(),
+                                  email: emailCtrl.text.trim(),
+                                );
+                                if (mounted) {
+                                  setState(() {
+                                    _userName = newName;
+                                    _avatar = selectedAvatar;
+                                  });
+                                }
+                                if (modalContext.mounted) {
+                                  Navigator.pop(modalContext);
+                                }
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('تم حفظ بياناتك بنجاح! 🎉'),
+                                    backgroundColor: Color(0xFF35B88E),
+                                  ),
+                                );
+                              } catch (e) {
+                                if (modalContext.mounted) {
+                                  setModalState(() => isSaving = false);
+                                }
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(e.toString().replaceFirst('Exception: ', '')),
+                                    backgroundColor: Colors.redAccent,
+                                  ),
+                                );
+                              }
+                            },
                       child: Container(
                         height: 52,
                         decoration: BoxDecoration(
@@ -841,15 +902,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ],
                         ),
-                        child: const Center(
-                          child: Text(
-                            'حفظ التعديلات 🎉',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
+                        child: Center(
+                          child: isSaving
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                                )
+                              : const Text(
+                                  'حفظ التعديلات 🎉',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
                         ),
                       ),
                     ),
@@ -1589,6 +1656,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: Column(
                     children: [
+                      _buildNavigationRow(
+                        icon: Icons.mosque_rounded,
+                        title: 'مواقيت الصلاة واتجاه القبلة 🕌',
+                        count: 'الأذان',
+                        onTap: () => context.push('/prayer-times'),
+                        hasDivider: true,
+                      ),
                       _buildNavigationRow(
                         icon: Icons.leaderboard_rounded,
                         title: 'لوحة الترتيب والمتصدرين',
