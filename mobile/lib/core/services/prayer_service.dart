@@ -4,10 +4,13 @@ import 'dart:math' as math;
 import 'package:adhan/adhan.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 enum AdhanSoundOption {
   calm('calm', 'تنبيه هادي'),
@@ -83,6 +86,8 @@ class PrayerService extends ChangeNotifier {
   ];
 
   final AudioPlayer _audioPlayer = AudioPlayer();
+  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
+  bool _notificationsReady = false;
   final StreamController<PrayerEventAlert> _alertController =
       StreamController<PrayerEventAlert>.broadcast();
   Stream<PrayerEventAlert> get alertStream => _alertController.stream;
@@ -150,7 +155,130 @@ class PrayerService extends ChangeNotifier {
     }
 
     notifyListeners();
+    await _initLocalNotifications();
+    await rescheduleAllNotifications();
     _startTicker();
+  }
+
+  Future<void> _initLocalNotifications() async {
+    if (_notificationsReady) return;
+    try {
+      tzdata.initializeTimeZones();
+      const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const darwinSettings = DarwinInitializationSettings();
+      const initSettings = InitializationSettings(
+        android: androidSettings,
+        iOS: darwinSettings,
+      );
+      await _notifications.initialize(initSettings);
+
+      final androidPlugin = _notifications.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (androidPlugin != null) {
+        await androidPlugin.requestNotificationsPermission();
+        await androidPlugin.requestExactAlarmsPermission();
+      }
+      _notificationsReady = true;
+    } catch (e) {
+      debugPrint('⚠️ Local notifications init error: $e');
+    }
+  }
+
+  Future<void> rescheduleAllNotifications() async {
+    if (!_notificationsReady) return;
+    try {
+      await _notifications.cancelAll();
+      final now = DateTime.now();
+
+      final soundResource = switch (_adhanSound) {
+        AdhanSoundOption.makkah => 'azan_makkah',
+        AdhanSoundOption.egypt => 'azan_egypt',
+        AdhanSoundOption.calm => 'azan_calm',
+        AdhanSoundOption.silent => null,
+      };
+      final channelId = 'farfasha_adhan_${_adhanSound.key}';
+      final channelName = 'أذان فرفشة (${_adhanSound.label})';
+
+      for (int dayOffset = 0; dayOffset < 2; dayOffset++) {
+        final date = now.add(Duration(days: dayOffset));
+        final times = getTodayPrayerTimes(date);
+        final entries = [
+          (idBase: 100, prayer: Prayer.fajr, label: 'الفجر', time: times.fajr),
+          (idBase: 200, prayer: Prayer.dhuhr, label: 'الظهر', time: times.dhuhr),
+          (idBase: 300, prayer: Prayer.asr, label: 'العصر', time: times.asr),
+          (idBase: 400, prayer: Prayer.maghrib, label: 'المغرب', time: times.maghrib),
+          (idBase: 500, prayer: Prayer.isha, label: 'العشاء', time: times.isha),
+        ];
+
+        for (final entry in entries) {
+          if (!isPrayerNotifyEnabled(entry.prayer)) continue;
+
+          if (entry.time.isAfter(now)) {
+            final tzTime = tz.TZDateTime.fromMillisecondsSinceEpoch(
+              tz.UTC,
+              entry.time.toUtc().millisecondsSinceEpoch,
+            );
+            await _notifications.zonedSchedule(
+              entry.idBase + dayOffset,
+              'حي على الصلاة 🕌',
+              'حان الآن موعد أذان ${entry.label} (${formatArabicTime(entry.time)})',
+              tzTime,
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  channelId,
+                  channelName,
+                  channelDescription: 'تنبيهات مواقيت الصلاة والأذان',
+                  importance: Importance.max,
+                  priority: Priority.max,
+                  playSound: soundResource != null,
+                  sound: soundResource != null
+                      ? RawResourceAndroidNotificationSound(soundResource)
+                      : null,
+                ),
+                iOS: DarwinNotificationDetails(
+                  presentAlert: true,
+                  presentSound: soundResource != null,
+                ),
+              ),
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            );
+          }
+
+          if (_preAdhanReminder10Min) {
+            final preTime = entry.time.subtract(const Duration(minutes: 10));
+            if (preTime.isAfter(now)) {
+              final tzPre = tz.TZDateTime.fromMillisecondsSinceEpoch(
+                tz.UTC,
+                preTime.toUtc().millisecondsSinceEpoch,
+              );
+              await _notifications.zonedSchedule(
+                entry.idBase + 50 + dayOffset,
+                'تنبيه قبل الصلاة ⏰',
+                'متبقي 10 دقائق على أذان ${entry.label} — خلّص الدور قبل الأذان!',
+                tzPre,
+                const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                    'farfasha_pre_adhan',
+                    'تنبيه قبل الأذان',
+                    channelDescription: 'تذكير قبل موعد الصلاة بـ 10 دقائق',
+                    importance: Importance.high,
+                    priority: Priority.high,
+                  ),
+                  iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+                ),
+                androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+                uiLocalNotificationDateInterpretation:
+                    UILocalNotificationDateInterpretation.absoluteTime,
+              );
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Schedule prayer notifications error: $e');
+    }
   }
 
   void _startTicker() {
@@ -340,6 +468,7 @@ class PrayerService extends ChangeNotifier {
     await prefs.setString('prayer_accuracy', accuracyLabel);
     notifyListeners();
     unawaited(fetchApiQiblaDirection());
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> setCalculationMethod(String key) async {
@@ -347,6 +476,7 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('prayer_method', key);
     notifyListeners();
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> setHanafiMadhab(bool hanafi) async {
@@ -354,6 +484,7 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('prayer_hanafi', hanafi);
     notifyListeners();
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> setAdhanSound(AdhanSoundOption option) async {
@@ -361,6 +492,7 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('prayer_sound', option.key);
     notifyListeners();
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> setPauseGameOnAdhan(bool value) async {
@@ -375,6 +507,7 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('prayer_pre_10m', value);
     notifyListeners();
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> togglePrayerNotify(Prayer prayer) async {
@@ -383,6 +516,7 @@ class PrayerService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('prayer_notify_${prayer.name}', next);
     notifyListeners();
+    unawaited(rescheduleAllNotifications());
   }
 
   Future<void> playAdhanPreview([AdhanSoundOption? overrideOption]) async {

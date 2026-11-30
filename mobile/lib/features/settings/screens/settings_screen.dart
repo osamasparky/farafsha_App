@@ -632,6 +632,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       isDark: isDark,
                     ),
                     _buildActionRow(
+                      icon: Icons.leaderboard_rounded,
+                      title: 'لوحة الترتيب والمتصدرين 🏆',
+                      trailingText: '',
+                      onTap: () => context.push('/leaderboard'),
+                      hasDivider: true,
+                      isDark: isDark,
+                    ),
+                    _buildActionRow(
+                      icon: Icons.history_rounded,
+                      title: 'سجل الألعاب السابقة',
+                      trailingText: '',
+                      onTap: () => context.push('/results'),
+                      hasDivider: true,
+                      isDark: isDark,
+                    ),
+                    _buildActionRow(
                       icon: Icons.notifications_none_rounded,
                       title: 'التنبيهات والإشعارات',
                       trailingText: '',

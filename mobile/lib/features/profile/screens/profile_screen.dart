@@ -1656,27 +1656,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: Column(
                     children: [
-                      _buildNavigationRow(
-                        icon: Icons.mosque_rounded,
-                        title: 'مواقيت الصلاة واتجاه القبلة 🕌',
-                        count: 'الأذان',
-                        onTap: () => context.push('/prayer-times'),
-                        hasDivider: true,
-                      ),
-                      _buildNavigationRow(
-                        icon: Icons.leaderboard_rounded,
-                        title: 'لوحة الترتيب والمتصدرين',
-                        count: '',
-                        onTap: () => context.push('/leaderboard'),
-                        hasDivider: true,
-                      ),
-                      _buildNavigationRow(
-                        icon: Icons.history_rounded,
-                        title: 'سجل الألعاب السابقة',
-                        count: '',
-                        onTap: () => context.push('/results'),
-                        hasDivider: true,
-                      ),
                       if (isGuest)
                         _buildNavigationRow(
                           icon: Icons.login_rounded,
