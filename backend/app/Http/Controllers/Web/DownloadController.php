@@ -171,16 +171,29 @@ class DownloadController extends Controller
      */
     public function assetLinks(): JsonResponse
     {
-        $packageName = SiteSetting::get('android_package_name', 'farafsha.com');
-        $sha256 = SiteSetting::get('android_sha256', '00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00');
+        $officialFingerprints = [
+            'F3:7A:22:11:CA:CC:2F:FF:92:7C:64:AB:1E:A6:28:0A:B6:94:2F:57:FE:98:DF:1C:52:F9:C6:1C:52:58:37:63',
+            '21:6D:BF:36:29:C5:E1:F4:27:08:2A:B5:DF:63:57:77:7C:10:C2:E5:4B:6C:91:88:FB:80:CD:71:F8:92:28:AC',
+            'B8:9D:41:D0:4F:8E:D3:E9:72:DC:2A:40:08:B1:79:8A:6B:68:65:A2:75:46:FE:D4:72:20:AA:23:AC:D4:D8:4C',
+        ];
+
+        $customSha = trim((string) SiteSetting::get('android_sha256', ''));
+        if (preg_match('/^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/', $customSha)
+            && $customSha !== '00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00'
+            && !in_array(strtoupper($customSha), $officialFingerprints, true)) {
+            $officialFingerprints[] = strtoupper($customSha);
+        }
 
         return response()->json([
             [
-                'relation' => ['delegate_permission/common.handle_all_urls'],
+                'relation' => [
+                    'delegate_permission/common.handle_all_urls',
+                    'delegate_permission/common.get_login_creds',
+                ],
                 'target' => [
                     'namespace' => 'android_app',
-                    'package_name' => $packageName,
-                    'sha256_cert_fingerprints' => [$sha256],
+                    'package_name' => 'farafsha.com',
+                    'sha256_cert_fingerprints' => $officialFingerprints,
                 ],
             ],
         ], 200, ['Content-Type' => 'application/json']);
