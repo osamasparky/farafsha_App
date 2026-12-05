@@ -1,7 +1,7 @@
 name: lammah
 description: "تطبيق ألعاب جماعية عربي للجلسات - لمّة"
 publish_to: 'none'
-version: 1.0.0+14
+version: 1.0.1+15
 
 environment:
   sdk: ^3.4.0
@@ -57,6 +57,8 @@ dependencies:
   flutter_compass: ^0.8.0
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
+  package_info_plus: ^8.1.0
+  in_app_update: ^4.2.3
 
 dev_dependencies:
   flutter_test:

@@ -418,7 +418,7 @@ class AppContentController extends Controller
             'latest_ios_version' => '1.0.0+1',
             'title' => 'تحديث إجباري جديد متوفر 🚀',
             'message' => 'يتوفر إصدار جديد من تطبيق فرفشة بميزات وتحسينات جديدة لأداء أفضل للألعاب والصوت الجماعي. يرجى التحديث الآن للمتابعة!',
-            'play_store_url' => 'https://play.google.com/store/apps/details?id=com.farafsha.app',
+            'play_store_url' => 'https://play.google.com/store/apps/details?id=farafsha.com',
             'app_store_url' => 'https://apps.apple.com/app/id6738933221',
             'direct_download_url' => 'https://farafsha.com/farafsha.aab',
         ]);
@@ -436,7 +436,7 @@ class AppContentController extends Controller
 
         $storeUrl = $isIos
             ? ($settings['app_store_url'] ?? 'https://apps.apple.com/app/id6738933221')
-            : ($settings['play_store_url'] ?? 'https://play.google.com/store/apps/details?id=com.farafsha.app');
+            : ($settings['play_store_url'] ?? 'https://play.google.com/store/apps/details?id=farafsha.com');
 
         $isUpdateAvailable = $currentBuildNumber > 0 && $currentBuildNumber < $minBuild;
         $isForceUpdate = $forceEnabled && $isUpdateAvailable;

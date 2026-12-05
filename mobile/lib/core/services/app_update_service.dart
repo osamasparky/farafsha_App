@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:in_app_update/in_app_update.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../network/api_service.dart';
 
@@ -12,8 +14,8 @@ class AppConfig {
   static const String androidPackageName = 'farafsha.com';
   static const String iosBundleId = 'com.farafsha.app';
   static const String packageName = androidPackageName;
-  static const String version = '1.0.0';
-  static const int buildNumber = 13;
+  static const String version = '1.0.1';
+  static const int buildNumber = 15;
 }
 
 class AppUpdateInfo {
@@ -82,8 +84,29 @@ class AppUpdateService {
 
   bool get isForceUpdateRequired => _currentUpdateInfo?.isForceUpdate ?? false;
 
-  int get currentBuildNumber => AppConfig.buildNumber;
-  String get currentVersion => AppConfig.version;
+  String _runtimeVersion = AppConfig.version;
+  int _runtimeBuildNumber = AppConfig.buildNumber;
+  bool _packageInfoLoaded = false;
+
+  int get currentBuildNumber => _runtimeBuildNumber;
+  String get currentVersion => _runtimeVersion;
+
+  Future<void> _ensurePackageInfo() async {
+    if (_packageInfoLoaded) return;
+    _packageInfoLoaded = true;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isNotEmpty) {
+        _runtimeVersion = info.version;
+      }
+      final parsedBuild = int.tryParse(info.buildNumber);
+      if (parsedBuild != null && parsedBuild > 0) {
+        _runtimeBuildNumber = parsedBuild;
+      }
+    } catch (e) {
+      debugPrint('⚠️ PackageInfo load error: $e');
+    }
+  }
 
   /// مقارنة رقمي الإصدار (مثل 1.0.2 مقابل 1.0.0) لتحديد هل إصدار المتجر أحدث
   static bool isStoreVersionNewer(String storeVersion, String currentVersion) {
@@ -110,9 +133,10 @@ class AppUpdateService {
 
   /// فحص آخر إصدار من متجر Apple App Store تلقائياً عبر iTunes Lookup API
   Future<_StoreVersionResult?> _checkAppleAppStore() async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
     final urls = [
-      'https://itunes.apple.com/lookup?bundleId=${AppConfig.iosBundleId}&country=eg',
-      'https://itunes.apple.com/lookup?bundleId=${AppConfig.iosBundleId}',
+      'https://itunes.apple.com/lookup?bundleId=${AppConfig.iosBundleId}&country=eg&t=$ts',
+      'https://itunes.apple.com/lookup?bundleId=${AppConfig.iosBundleId}&t=$ts',
     ];
 
     for (final url in urls) {
@@ -172,11 +196,56 @@ class AppUpdateService {
     return null;
   }
 
+  /// فحص التحديث التلقائي الرسمي عبر Google Play Core In-App Update API
+  Future<AppUpdateInfo?> _checkGooglePlayInAppUpdate({
+    required String currentVer,
+    required int currentBuild,
+    Map<String, dynamic>? backendData,
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    try {
+      final playInfo = await InAppUpdate.checkForUpdate().timeout(const Duration(seconds: 4));
+      if (playInfo.updateAvailability == UpdateAvailability.updateAvailable) {
+        if (playInfo.immediateUpdateAllowed) {
+          try {
+            final result = await InAppUpdate.performImmediateUpdate();
+            if (result == AppUpdateResult.success) {
+              return null;
+            }
+          } catch (e) {
+            debugPrint('⚠️ Play Immediate Update cancelled/failed: $e');
+          }
+        }
+        final availCode = playInfo.availableVersionCode ?? (currentBuild + 1);
+        final mergedMap = <String, dynamic>{
+          if (backendData != null) ...backendData,
+          'is_update_available': true,
+          'is_force_update': true,
+          'min_build_number': availCode,
+          'latest_version': '$currentVer+$availCode',
+          'store_url': 'https://play.google.com/store/apps/details?id=${AppConfig.androidPackageName}',
+          'title': backendData?['title'] ?? 'تحديث إجباري جديد متوفر 🚀',
+          'message': backendData?['message'] ??
+              'يتوفر إصدار جديد على متجر Google Play. يرجى تحديث التطبيق الآن للاستمرار في اللعب!',
+        };
+        return AppUpdateInfo.fromMap(
+          mergedMap,
+          currentVersion: currentVer,
+          currentBuildNumber: currentBuild,
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Play Core checkForUpdate unavailable: $e');
+    }
+    return null;
+  }
+
   /// فحص توفر تحديث من السيرفر ومن المتجر (Apple / Google) تلقائياً وإجبار التحديث عند وجود إصدار أحدث
   Future<AppUpdateInfo?> checkUpdate() async {
     try {
-      const buildNum = AppConfig.buildNumber;
-      const ver = AppConfig.version;
+      await _ensurePackageInfo();
+      final buildNum = _runtimeBuildNumber;
+      final ver = _runtimeVersion;
       final platform = kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android');
 
       final backendFuture = ApiService.instance.checkAppUpdate(
@@ -190,6 +259,18 @@ class AppUpdateService {
           : (Platform.isIOS ? _checkAppleAppStore() : _checkGooglePlayStore());
 
       final backendData = await backendFuture;
+
+      // 1. على أندرويد: فحص Google Play الرسمي عبر Play Core In-App Update (يكتشف حتى تغيير buildNumber)
+      final playCoreUpdate = await _checkGooglePlayInAppUpdate(
+        currentVer: ver,
+        currentBuild: buildNum,
+        backendData: backendData,
+      );
+      if (playCoreUpdate != null) {
+        _currentUpdateInfo = playCoreUpdate;
+        return playCoreUpdate;
+      }
+
       final storeResult = await storeFuture;
 
       final bool storeHasNewer = storeResult != null && isStoreVersionNewer(storeResult.version, ver);
@@ -250,6 +331,15 @@ class AppUpdateService {
           : defaultUrl;
 
       if (!kIsWeb && Platform.isAndroid) {
+        try {
+          final playInfo = await InAppUpdate.checkForUpdate().timeout(const Duration(seconds: 3));
+          if (playInfo.updateAvailability == UpdateAvailability.updateAvailable &&
+              playInfo.immediateUpdateAllowed) {
+            final res = await InAppUpdate.performImmediateUpdate();
+            if (res == AppUpdateResult.success) return true;
+          }
+        } catch (_) {}
+
         // محاولة الفتح المباشر داخل تطبيق متجر Google Play
         final marketUri = Uri.parse('market://details?id=${AppConfig.androidPackageName}');
         if (await canLaunchUrl(marketUri)) {
